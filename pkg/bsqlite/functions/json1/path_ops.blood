@@ -1,6 +1,9 @@
 /// `bsqlite` JSON1 path lookup, fast-match helpers, and infinity spelling.
 namespace bsqlite
 
+/// Whether two decoded object labels match. As in SQLite, a label ends at its first NUL.
+priv fn j_label_eq(a: [u8], b: [u8]) -> bool { until_nul(a).eq(until_nul(b)) }
+
 priv fn j_find(doc: JDoc, id: u64, steps: [JStep], idx: u64) -> Option<u64> fails { Error } {
     j_find_at(doc, id, steps, idx, 0)?
 }
@@ -14,7 +17,7 @@ priv fn j_find_at(doc: JDoc, id: u64, steps: [JStep], idx: u64, depth: u64) -> O
         .Object(members) => match step {
             .Key(k, _) => {
                 for m in members {
-                    if m.key_dec.view_of().eq(k.view_of()) { return j_find_at(doc, m.val, steps, idx + 1, depth + 1)? }
+                    if j_label_eq(m.key_dec.view_of(), k.view_of()) { return j_find_at(doc, m.val, steps, idx + 1, depth + 1)? }
                 }
                 .None
             }

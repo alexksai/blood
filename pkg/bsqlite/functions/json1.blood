@@ -731,7 +731,7 @@ priv fn j_patch_merge_at(mut base: JDoc, base_id: u64, patch: JDoc, patch_id: u6
     for pm in pmembers0 {
         let hit: Option<u64> = .None
         for i in 0..members.len() {
-            if members[i].key_dec.view_of().eq(pm.key_dec.view_of()) { hit = .Some(i); break }
+            if j_label_eq(members[i].key_dec.view_of(), pm.key_dec.view_of()) { hit = .Some(i); break }
         }
         let pval_kind = patch.nodes[pm.val].kind
         if pval_kind is .Null {

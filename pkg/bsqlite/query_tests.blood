@@ -637,6 +637,21 @@ test "json arrow shorthand matches SQLite bracket, empty, escape and NUL rules" 
         assert (try write_test_script("SELECT '{\"a\":7}' ->> 'a\\u0000\"b'")) is .Err(.Sql)
     }
 }
+test "JSON1 object labels end at an embedded NUL in lookup, mutation and merge patch" {
+    provide { std.sys.MemFs } {
+        assert write_test_script("SELECT '{\"1.5\\u0000x\":9}' ->> 1.5, '{\"1.5\\u0000x\":9}' -> 1.5")? ==
+            "9\t9\n"
+        assert write_test_script("SELECT json_extract('{\"a\\u0000x\":9}', '$.a'), json_extract('{\"a\\u0000x\":9}', '$.\"a\\u0000y\"'), json_type('{\"a\\u0000x\":9}', '$.a'), '{\"a\\u0000x\":9}' ->> '$.a'")? ==
+            "9\t9\tinteger\t9\n"
+        assert write_test_script("SELECT json_set('{\"a\\u0000x\":1}', '$.a', 2), json_insert('{\"a\\u0000x\":1}', '$.a', 2), json_replace('{\"a\\u0000x\":1}', '$.a', 2), json_remove('{\"a\\u0000x\":1}', '$.\"a\"')")? ==
+            "{\"a\\u0000x\":2}\t{\"a\\u0000x\":1}\t{\"a\\u0000x\":2}\t{}\n"
+        assert write_test_script("SELECT json_patch('{\"a\\u0000x\":1}', '{\"a\":2}'), json_patch('{\"a\\u0000x\":1}', '{\"a\\u0000y\":2}'), json_patch('{\"a\\u0000x\":1}', '{\"a\":null}')")? ==
+            "{\"a\\u0000x\":2}\t{\"a\\u0000x\":2}\t{}\n"
+        assert write_test_script("SELECT quote(json_extract('{\"ab\\u0000x\":9}', '$.a')), json_set('{\"ab\":1}', '$.a', 2)")? ==
+            "NULL\t{\"ab\":1,\"a\":2}\n"
+    }
+}
+
 priv fn jc_run_all(mut db: Database, mut st: Statement, params: [OwnedVal]) -> Vec<Vec<OwnedVal>> needs { std.sys.Fs } fails { Error } {
     st.reset(mut db)?
     for i in 0..params.len {
