@@ -19,6 +19,40 @@ test "is_safe_ref_name allows trailing dot on non-final components only" {
     }
 }
 
+test "is_safe_ref_name rejects .lock components and @{ like git-check-ref-format" {
+    for valid in [
+        "refs/heads/lock", "refs/heads/a.locked", "refs/heads/a.lock.b", "refs/heads/a.LOCK",
+        "refs/heads/a@b", "refs/heads/a@/{b}", "refs/heads/{a}", "refs/heads/@",
+    ] {
+        assert is_safe_ref_name(valid)
+    }
+    for invalid in [
+        "main.lock", "refs/heads/main.lock", "refs/heads/a.lock/b", "refs/heads/.lock",
+        "refs/heads/a@{b}", "refs/heads/a@{", "@{0}",
+    ] {
+        assert !is_safe_ref_name(invalid)
+    }
+}
+
+test "packed-refs accepts one peel line, directly after its ref" {
+    let a = "1111111111111111111111111111111111111111"
+    let b = "2222222222222222222222222222222222222222"
+    let c = "3333333333333333333333333333333333333333"
+    let ok = parse_packed_refs(.Sha1, "# header\n${a} refs/tags/v1\n^${b}\n\n# note\n${b} refs/tags/v2\r\n^${c}\r\n${c} refs/tags/v3\n")?
+    assert ok.len() == 3
+    assert ok[0].peeled == .Some(git.Oid.from_hex(b)?)
+    assert ok[1].peeled == .Some(git.Oid.from_hex(c)?)
+    assert ok[2].peeled == .None
+    for bad in [
+        "^${a}\n",
+        "${a} refs/tags/v1\n^${b}\n^${c}\n",
+        "${a} refs/tags/v1\n# note\n^${b}\n",
+        "${a} refs/tags/v1\n\n^${b}\n",
+    ] {
+        assert (try parse_packed_refs(.Sha1, bad)) is .Err(.BadRef)
+    }
+}
+
 test "promote_win_verbatim_in handles Windows prefixes, normalization, and POSIX" {
     let win = std.path.PathFlavor.Windows
     let posix = std.path.PathFlavor.Posix

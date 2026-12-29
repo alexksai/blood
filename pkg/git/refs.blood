@@ -23,12 +23,14 @@ pub struct Ref {
     pub peeled: Option<git.Oid> = .None
 }
 
-/// Validates a Git ref name against path traversal and control bytes (fail-closed).
+/// Validates a Git ref name against path traversal and control bytes (fail-closed), and refuses
+/// `@{` and components ending in `.lock` as `git-check-ref-format(1)` does.
 pub fn is_safe_ref_name(name: str) -> bool {
     let n: u64 = name.len()
     if n == 0u64 || n > 1024u64 { return false }
     if name.byte(0u64) == '/' || name.byte(n - 1u64) == '/' { return false }
     if name.byte(0u64) == '.' || name.byte(n - 1u64) == '.' { return false }
+    if std.text.ends_with(name, ".lock") { return false }
     let prev_slash: bool = true
     let prev_dot: bool = false
     for i in 0u64..n {
@@ -37,7 +39,7 @@ pub fn is_safe_ref_name(name: str) -> bool {
             return false
         }
         if c == '/' {
-            if prev_slash { return false }
+            if prev_slash || std.text.ends_with(name[0u64..i], ".lock") { return false }
             prev_slash = true
             prev_dot = false
         } else if c == '.' {
@@ -45,6 +47,7 @@ pub fn is_safe_ref_name(name: str) -> bool {
             prev_dot = true
             prev_slash = false
         } else {
+            if c == '{' && i > 0u64 && name.byte(i - 1u64) == '@' { return false }
             prev_slash = false
             prev_dot = false
         }
@@ -150,11 +153,13 @@ priv fn read_regular_prefix(path: str, limit: u64) -> std.bytes.Bytes
     out
 }
 
-/// Parses a `packed-refs` buffer, attaching `^<peeled-oid>` lines to the preceding ref.
+/// Parses a `packed-refs` buffer, attaching each `^<peeled-oid>` line to the ref on the line
+/// directly before it. A peel line anywhere else is refused.
 pub fn parse_packed_refs(fmt: git.ObjectFormat, data: [u8]) -> Vec<Ref> fails { git.Error } {
     let concrete: git.ObjectFormat = if fmt is git.ObjectFormat.Sha256 { git.ObjectFormat.Sha256 } else { git.ObjectFormat.Sha1 }
     let hex_len: u64 = concrete.hex_len()
     let out: Vec<Ref> = []
+    let after_ref: bool = false
     let pos: u64 = 0u64
     let n: u64 = data.len
     while pos < n {
@@ -163,15 +168,17 @@ pub fn parse_packed_refs(fmt: git.ObjectFormat, data: [u8]) -> Vec<Ref> fails { 
         if end > pos && data[end - 1u64] == '\r' { end -= 1u64 }
         let next_pos: u64 = if nl < n { nl + 1u64 } else { n }
         if end == pos || data[pos] == '#' {
+            after_ref = false
             pos = next_pos
             continue
         }
         let line: [u8] = data[pos..end]
         if line[0u64] == '^' {
-            if out.len() == 0u64 || line.len != 1u64 + hex_len { fail git.Error.BadRef }
+            if !after_ref || line.len != 1u64 + hex_len { fail git.Error.BadRef }
             let peeled: git.Oid = try { git.Oid.from_hex(line[1u64..line.len])? } catch { _ => fail git.Error.BadRef }
             let last_idx: u64 = out.len() - 1u64
             out[last_idx].peeled = .Some(peeled)
+            after_ref = false
             pos = next_pos
             continue
         }
@@ -180,6 +187,7 @@ pub fn parse_packed_refs(fmt: git.ObjectFormat, data: [u8]) -> Vec<Ref> fails { 
         let name: str = try { std.bytes.to_str(line[hex_len + 1u64..line.len])? } catch { _ => fail git.Error.BadRef }
         if !is_safe_ref_name(name) { fail git.Error.BadRef }
         out.push(Ref { name: name, target: RefTarget.Direct { oid: oid }, peeled: .None })
+        after_ref = true
         pos = next_pos
     }
     out
