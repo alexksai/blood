@@ -60,7 +60,8 @@ pub struct Cert {
 /// keyUsage that is empty, over nine significant bits, not minimal, or has encipherOnly or
 /// decipherOnly without keyAgreement; a subject that is empty on a CA or without a critical
 /// subjectAltName; a peer leaf or intermediate with a non-empty subject and critical
-/// subjectAltName (webpki policy); a peer CA (`cA = TRUE`) with non-critical basicConstraints;
+/// subjectAltName (webpki policy); a peer CA (`cA = TRUE`) with non-critical basicConstraints
+/// or nameConstraints;
 /// a validity whose end precedes its start; an empty subjectAltName rfc822Name,
 /// dNSName or uniformResourceIdentifier; an Ed25519 signature of any length but 64 octets);
 /// `NotVersion3` unless version is 2, an absent version being 0; `UnsupportedSignature` for an algorithm that is not
@@ -516,6 +517,7 @@ priv struct X509Exts {
     priv san: Option<std.bytes.Span> = .None
     priv san_critical: bool = false
     priv name_constraints: Option<std.bytes.Span> = .None
+    priv name_constraints_critical: bool = false
     priv ski: Option<std.bytes.Span> = .None
     priv aki: Option<std.bytes.Span> = .None
     priv unknown_critical: bool = false
@@ -575,7 +577,10 @@ priv fn x509_read_extensions(r: DerReader, der: [u8], wrap: DerItem, role: X509R
                 x509_read_san(mut inner, der, mut exts)?
                 exts.san_critical = critical
             }
-            .Some(X509Oid.NameConstraints) => x509_read_name_constraints(mut inner, der, mut exts)?
+            .Some(X509Oid.NameConstraints) => {
+                x509_read_name_constraints(mut inner, der, mut exts)?
+                exts.name_constraints_critical = critical
+            }
             .Some(X509Oid.AuthorityInfoAccess) => {
                 if critical { exts.unknown_critical = true }
                 if role is X509Role.Peer { x509_read_aia(mut inner, der)? }
@@ -588,6 +593,11 @@ priv fn x509_read_extensions(r: DerReader, der: [u8], wrap: DerItem, role: X509R
         }
     }
     if ids.len() > 0 { x509_unique(der, mut ids)? }
+    // Checked last, since basicConstraints may follow nameConstraints. A leaf that carries one is
+    // left to path verification, and an anchor is read leniently.
+    if role is X509Role.Peer && exts.ca && !exts.name_constraints_critical && exts.name_constraints is .Some(nc) {
+        fail BadDer { at: nc.off.to_u64() }
+    }
 }
 
 /// An optional BOOLEAN DEFAULT FALSE, `critical` or `cA`: true when it is there. DER leaves a

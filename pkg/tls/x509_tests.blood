@@ -1379,6 +1379,22 @@ test "nameConstraints is used only in a CA certificate (RFC 5280 §4.2.1.10)" {
     assert x509_verdict([X509_LEAF_WITH_NC], [X509_ROOT_RSA], "example.test") == X509Verdict.Rejected { fault: CertError.NameConstraints, depth: 0 }
 }
 
+test "a peer CA marks nameConstraints critical (RFC 5280 §4.2.1.10)" {
+    // X509_NC_PERMIT without the extension's `critical` (01 01 ff at 295), each enclosing length 3 less.
+    let full = hex(X509_NC_PERMIT)
+    assert full[295] == 0x01 && full[296] == 0x01 && full[297] == 0xff
+    let der = Vec.new<u8>()
+    der.push_bytes(full.view_of()[0..295])
+    der.push_bytes(full.view_of()[298..full.len()])
+    for at in [3u64, 7, 252, 254, 289] { der[at] -= 3 }
+    let lax = std.enc.hex_str(der.view_of())
+    assert x509_parse_verdict(X509_NC_PERMIT) == X509Verdict.Verified { chain_len: 0 }
+    assert x509_parse_verdict(lax) == X509Verdict.Rejected { fault: CertError.BadEncoding, depth: 0 }
+    // A trust anchor is read leniently, and its constraints still hold.
+    assert x509_verdict([X509_NC_PERMIT_LEAF_0], [lax.clone()], "example.test") == X509Verdict.Verified { chain_len: 1 }
+    assert x509_verdict([X509_NC_PERMIT_LEAF_2], [lax], "example.test.evil.test") == X509Verdict.Rejected { fault: CertError.NameConstraints, depth: 0 }
+}
+
 test "DER sorts a multi-valued RDN on the entire encoded attribute, before name matching" {
     let sorted = hex("30163114300806035504030c01613008060355040a0c0162")
     let r = DerReader.new(sorted.view_of())
