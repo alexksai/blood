@@ -1814,6 +1814,17 @@ test "multi-byte UTF-8 prefixes enforce max_token_bytes before NeedMore and pass
     }
 }
 
+test "a declaration cut off exactly at the token cap is truncated, not too large" {
+    let cap16 = Options { max_token_bytes: 16 }
+    for input in ["<!DOCTYPE abc [<", "<!DOCTYPE ab [<!", "<!DOCTYPE a [<!-"] {
+        assert input.len() == 16
+        assert finish_error(input, cap16) == .Some(.Truncated { at: 0 })
+        // Before the end is known, lookahead past the cap is refused.
+        assert scan_error(input, 1, cap16) == .Some(.TooLarge { at: 0, cap: 16 })
+    }
+    assert finish_error("<!DOCTYPE a [<!--", cap16) == .Some(.TooLarge { at: 0, cap: 16 })
+}
+
 test "attributes require whitespace, reject duplicates across bloom and hash paths, and allow opt-out" {
     let std_opts = Options.standard()
     let no_ws: [[u8]; 5] = [b"<a b=\"1\"c=\"2\"/>", b"<a b='1'c='2'/>", b"<a b=\"1\"c=\"2\">", b"<a b=\"1\"1=\"2\"/>", b"<a b=\"1\"\xce\xb1=\"2\"/>"]
