@@ -6,6 +6,8 @@ prints is the one this file names.
 
 ## Unreleased
 
+- `stats` and numeric `filter` comparisons ignore spaces and tabs around a number. Such cells were
+  skipped before.
 - Added `index [-o|--output PATH] [--stride N] FILE` to build a compact row-offset sidecar index
   (default `FILE.idx`, `--stride 256`; supports `--jobs N`).
 - Removed `--self-update` (releases are installed and upgraded via package managers or release

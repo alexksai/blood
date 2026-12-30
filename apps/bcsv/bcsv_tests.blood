@@ -1385,6 +1385,17 @@ test "stats excludes headers and nonnumbers, decodes quotes and includes row one
     assert run_stream_text(["stats", "x"], "x\ninf\nabc")? == "count,sum,min,max,mean,stddev\n0,0,,,,\n"
 }
 
+test "stats and numeric filter ignore spaces and tabs around a number" {
+    let want = "count,sum,min,max,mean,stddev\n2,14.0,2.0,12.0,7.0,5.0\n"
+    assert run_stream_text(["stats", "2"], "item, price\npen, 2\nmug, 12\n")? == want
+    assert run_stream_text(["stats", "2"], "item,price\npen,2 \nmug,\t12\t\n")? == want
+    assert run_stream_text(["stats", "2"], "item,price\npen,\" 2\"\nmug,\"12 \"\n")? == want
+    assert run_stream_text(["stats", "2"], "item,price\na, \nb,1 2\nc,- 3\nd, 0002.0000000000000000\ne, 1.2e1\n")? == want
+    assert run_stream_text(["filter", "2", ">", "5"], "item, price\npen, 2\nmug, 12\n")? == "item, price\nmug, 12\n"
+    assert num_of_str(" ") is .None && num_of_str("1 2") is .None
+    assert num_of_str("\t-7 ") is .Some(.Int { v: -7 })
+}
+
 test "plain projections skip whole masks but keep ragged and empty cells" {
     let input = std.bytes.Bytes.new()
     let selected = std.bytes.Bytes.new()

@@ -15,7 +15,7 @@ bcsv --jobs 8 stats amount data.csv
 
 - `count` — data rows and first-row columns, separated by a tab.
 - `index [-o PATH] [--stride N] FILE` — build a compact row-offset sidecar index (default `FILE.idx`, `--stride 256`; supports `--jobs N`).
-- `stats COL` — count, sum, min, max, mean, and population stddev of finite numbers.
+- `stats COL` — count, sum, min, max, mean, and population stddev of finite numbers (spaces and tabs around a number are ignored).
 - `headers` — numbered decoded header names.
 - `select COLS` — 1-based indices or decoded header names (repeats and reordering kept).
 - `filter COL OP VAL` — `==`, `!=`, `contains`, `>`, `<`, `>=`, `<=`.
