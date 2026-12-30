@@ -51,10 +51,18 @@ priv fn pcre_parse_bounds(mut p: Parser, mut min: u64, mut max: u64) fails { Ref
     }
 }
 
-/// Skip `(?x)` whitespace/comments and empty `\Q\E` / stray `\E` markers before a quantifier.
+/// Skip `(?x)` whitespace/comments, closed `(?#...)` comments and empty `\Q\E` / stray `\E` markers
+/// before a quantifier or its lazy/possessive suffix.
 priv fn pcre_skip_ws_and_empty_quotes(mut p: Parser) {
     loop {
         pat_skip_ws(mut p)
+        if p.at + 2 < p.text.len && p.text.byte(p.at) == '(' && p.text.byte(p.at + 1) == '?' && p.text.byte(p.at + 2) == '#' {
+            let close: u64 = std.bytes.find_byte(p.text, p.at + 3, p.text.len, ')')
+            // `pat_open` refuses an unclosed comment.
+            if close == p.text.len { break }
+            p.at = close + 1
+            continue
+        }
         if p.at + 1 < p.text.len && p.text.byte(p.at) == '\\' {
             let nb: u8 = p.text.byte(p.at + 1)
             if nb == 'E' {

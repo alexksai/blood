@@ -396,16 +396,11 @@ priv struct InlineFlagScan {
     priv group: Option<(Option<bool>, u64, u8)>,
 }
 
-/// Advance past `(?#...)` starting at the first body byte `at`, stopping after `')'` or `pat.len`.
+/// Advance past `(?#...)` starting at the first body byte `at`, stopping after the first `')'` (a
+/// backslash does not escape it) or at `pat.len`.
 priv fn skip_inline_comment(pat: str, at: u64) -> u64 {
-    let k: u64 = at
-    while k < pat.len {
-        let cb: u8 = pat.byte(k)
-        if cb == '\\' && k + 1 < pat.len { k += 2 }
-        else if cb == ')' { return k + 1 }
-        else { k += 1 }
-    }
-    k
+    let close: u64 = std.bytes.find_byte(pat, at, pat.len, ')')
+    if close < pat.len { close + 1 } else { pat.len }
 }
 
 /// Scan an inline flag list starting at `at` (just after `(?`).

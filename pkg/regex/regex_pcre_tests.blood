@@ -42,7 +42,8 @@ test "pcre needs_pcre detects lookarounds and backrefs without false positives" 
     assert !needs_pcre("[]\\1(?=a)]")
     assert !needs_pcre("[^]\\1(?=a)]")
     assert !needs_pcre("[[:alpha:]\\1]")
-    assert !needs_pcre("(?#(?=comment\\)\\1)abc")
+    assert !needs_pcre("(?#(?=comment\\1)abc")
+    assert needs_pcre("(?#(?=comment\\)\\1abc")
     assert needs_pcre("(?#comment)\\1")
 }
 
@@ -2576,7 +2577,7 @@ test "PcreMatcher.unicode follows leading flags rather than end-of-parse flags" 
         ("(?-u:)", true),
         ("(?-u:)(?-u)a", true),
         ("(?#c)(?-u)a", false),
-        ("(?#c\\)d)(?-u)a", false),
+        ("(?#c\\)(?-u)a", false),
         ("\\Q\\E(?-u)a", false),
         ("\\E(?-u)a", false),
         ("\\Q\\Q\\E(?-u)a", true),
@@ -2620,4 +2621,38 @@ test "PcreMatcher.unicode follows leading flags rather than end-of-parse flags" 
     assert scoped_wb.find("x\u{00df}y") is .None
     assert pcre_span_eq(alt_wb.find_at("x\u{00df}y", 2), 2, 2)
     assert pcre_span_eq(scoped_wb.find_at("x\u{00df}y", 2), 2, 2)
+}
+
+test "an inline comment ends at its first `)` and is transparent before a quantifier" {
+    let alt: PcreMatcher = compile_pcre("(?#\\)a|(b)")?
+    assert alt.find("xyz") is .None
+    assert pcre_span_eq(alt.find("a"), 0, 1)
+    let cases: [(str, str, u64, u64); 9] = [
+        ("(?#\\)a", "a", 0, 1),
+        ("a(?#c)+", "aa", 0, 2),
+        ("a(?#c){2}", "aa", 0, 2),
+        ("a*(?#c)?", "aa", 0, 0),
+        ("a+(?#c)(?#d)?", "aa", 0, 1),
+        ("a{2}(?#c)+", "aaa", 0, 2),
+        ("a+(?#c)a", "aa", 0, 2),
+        ("(?x)a (?#c) +", "aa", 0, 2),
+        ("(?x)a+ (?#c) ?", "aa", 0, 1),
+    ]
+    for (pat, text, lo, hi) in cases {
+        assert pcre_span_eq(compile_pcre(pat)?.find(text), lo, hi)
+    }
+    // The `+` after the comment makes the repeat possessive, so nothing is left for `a`.
+    assert compile_pcre("a+(?#c)+a")?.find("aa") is .None
+    for bad in ["a(?#c", "a+(?#c)*", "(?#c)+a", "(?#c\\)d)a"] { assert pcre_refused(bad) }
+}
+
+test "an extended-mode comment ends at CR only under crlf" {
+    let crlf = PcreOptions { crlf: true }
+    let cr: PcreMatcher = compile_pcre_with("(?x)a #comment\rb", crlf)?
+    assert pcre_span_eq(cr.find("ab"), 0, 2)
+    assert cr.find("a") is .None
+    for pat in ["(?x)a #c\r\nb", "(?x)a #c\nb"] {
+        assert pcre_span_eq(compile_pcre_with(pat, crlf)?.find("ab"), 0, 2)
+    }
+    assert pcre_span_eq(compile_pcre("(?x)a #comment\rb")?.find("ab"), 0, 1)
 }
