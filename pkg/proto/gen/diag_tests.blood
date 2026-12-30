@@ -1341,3 +1341,16 @@ test "unused option allow_alias = true is rejected in enums" {
     assert empty.code is .InvalidEnum
     assert empty.message.contains("at least one value")
 }
+
+test "a file may import a path only once, whatever the modifier" {
+    let dep = source_of("dep.proto", "syntax = \"proto3\";\npackage dep;\nmessage D {}\n")
+    for (first, second) in [("import", "import"), ("import", "import public"), ("import public", "import")] {
+        let top = source_of("top.proto", "syntax = \"proto3\";\n${first} \"dep.proto\";\n${second} \"dep.proto\";\nmessage M { dep.D d = 1; }\n")
+        let res = build_schema([dep.clone(), top])
+        assert res.schema is .None
+        assert res.diagnostics.len() == 1
+        assert res.diagnostics[0].code is .InvalidImport
+        assert res.diagnostics[0].span.line == 3
+        assert res.diagnostics[0].message == "import 'dep.proto' is listed twice"
+    }
+}

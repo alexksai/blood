@@ -393,8 +393,16 @@ priv fn build_import_graph(mut b: Builder) {
     for i in 0..n {
         let imports = raw_files[i].imports
         let edges: Vec<ImportEdge> = Vec.with_capacity<ImportEdge>(imports.len())
+        let first_at: Map<str, u64> = Map.new()
         for k in 0..imports.len() {
             let im = imports[k]
+            if imports.len() > 1 {
+                if first_at.lookup_str(im.path) is .Some(first) {
+                    add_related_diag(mut b, .InvalidImport, i, im.span, "import '${im.path}' is listed twice", i, imports[first].span, "first import here")
+                    continue
+                }
+                first_at.insert(im.path.clone(), k)
+            }
             match b.path_index.lookup_str(im.path) {
                 .Some(j) => edges.push(ImportEdge { target: j, public: im.public, span: im.span }),
                 .None => {

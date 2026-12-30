@@ -212,9 +212,15 @@ priv fn parse_option_body(mut c: Cursor) fails { ParseFault } {
     skip_to_semicolon(mut c)?
 }
 
-priv fn parse_declaration_option(mut c: Cursor, mut deprecated: bool) fails { ParseFault } {
+/// Bits for the options one declaration may set only once.
+priv const SEEN_DEPRECATED: u32 = 1
+priv const SEEN_ALLOW_ALIAS: u32 = 2
+
+/// Parses one `option ...;` of a declaration, where `seen` holds the options it already set.
+priv fn parse_declaration_option(mut c: Cursor, mut deprecated: bool, mut seen: u32) fails { ParseFault } {
     advance(mut c) // option
     if is_word(c, "deprecated") {
+        mark_seen_option(mut c, mut seen, SEEN_DEPRECATED)
         deprecated = parse_bool_option(mut c)?
         expect_punct(mut c, ";", "after deprecated")?
     } else {
@@ -580,15 +586,17 @@ priv fn parse_enum(mut c: Cursor) -> RawEnum fails { ParseFault } {
     let names: Vec<ReservedName> = Vec.new<ReservedName>()
     let allow_alias: bool = false
     let deprecated: bool = false
+    let seen: u32 = 0
     while !at_eof(c) && !is_punct(c, "}") {
         if eat_punct(mut c, ";") { continue }
         if is_word(c, "option") {
             if peek(c, 1).kind is .Word && peek(c, 1).text == "allow_alias" {
                 advance(mut c)
+                mark_seen_option(mut c, mut seen, SEEN_ALLOW_ALIAS)
                 allow_alias = parse_bool_option(mut c)?
                 expect_punct(mut c, ";", "after allow_alias")?
             } else {
-                parse_declaration_option(mut c, mut deprecated)?
+                parse_declaration_option(mut c, mut deprecated, mut seen)?
             }
             continue
         }
@@ -617,6 +625,7 @@ priv fn parse_message(mut c: Cursor, depth: u64) -> RawMessage fails { ParseFaul
     let name: str = expect_word(mut c, "message name")?
     expect_punct(mut c, "{", "to open message")?
     let deprecated: bool = false
+    let seen: u32 = 0
     let members: Vec<RawMember> = Vec.new<RawMember>()
     let nested_enums: Vec<RawEnum> = Vec.new<RawEnum>()
     let nested_messages: Vec<RawMessage> = Vec.new<RawMessage>()
@@ -635,7 +644,7 @@ priv fn parse_message(mut c: Cursor, depth: u64) -> RawMessage fails { ParseFaul
                 parse_option_body(mut c)?
                 continue
             }
-            parse_declaration_option(mut c, mut deprecated)?
+            parse_declaration_option(mut c, mut deprecated, mut seen)?
             continue
         }
         if is_word(c, "message") {
@@ -679,6 +688,7 @@ priv fn parse_rpc(mut c: Cursor) -> RawMethod fails { ParseFault } {
     let name: str = expect_word(mut c, "RPC name")?
     expect_punct(mut c, "(", "after RPC name")?
     let deprecated: bool = false
+    let seen: u32 = 0
     let client_streaming: bool = is_word(c, "stream")
     if client_streaming { advance(mut c) }
     let input: str = parse_type_name(mut c)?
@@ -696,7 +706,7 @@ priv fn parse_rpc(mut c: Cursor) -> RawMethod fails { ParseFault } {
         advance(mut c)
         while !at_eof(c) && !is_punct(c, "}") {
             if eat_punct(mut c, ";") { continue }
-            if is_word(c, "option") { parse_declaration_option(mut c, mut deprecated)?; continue }
+            if is_word(c, "option") { parse_declaration_option(mut c, mut deprecated, mut seen)?; continue }
             fail fault(c, .Syntax, "expected option or '}' in RPC body")
         }
         expect_punct(mut c, "}", "to close RPC body")?
@@ -712,10 +722,11 @@ priv fn parse_service(mut c: Cursor) -> RawService fails { ParseFault } {
     let name: str = expect_word(mut c, "service name")?
     expect_punct(mut c, "{", "to open service")?
     let deprecated: bool = false
+    let seen: u32 = 0
     let methods: Vec<RawMethod> = Vec.new<RawMethod>()
     while !at_eof(c) && !is_punct(c, "}") {
         if eat_punct(mut c, ";") { continue }
-        if is_word(c, "option") { parse_declaration_option(mut c, mut deprecated)?; continue }
+        if is_word(c, "option") { parse_declaration_option(mut c, mut deprecated, mut seen)?; continue }
         if is_word(c, "rpc") {
             let m: RawMethod = parse_rpc(mut c)?
             methods.push(m)
@@ -763,6 +774,7 @@ priv fn parse_file_tokens(
     try {
         let syntax: Option<str> = .None
         let deprecated: bool = false
+        let seen: u32 = 0
         let file_span: Span = tok_span(cur(c))
         if is_word(c, "syntax") {
             advance(mut c)
@@ -787,7 +799,7 @@ priv fn parse_file_tokens(
             } else if is_word(c, "import") {
                 imports.push(parse_import(mut c)?)
             } else if is_word(c, "option") {
-                parse_declaration_option(mut c, mut deprecated)?
+                parse_declaration_option(mut c, mut deprecated, mut seen)?
             } else if is_word(c, "message") {
                 messages.push(parse_message(mut c, 0)?)
             } else if is_word(c, "enum") {

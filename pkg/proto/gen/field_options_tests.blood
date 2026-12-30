@@ -422,3 +422,24 @@ test "field and enum value options reject empty entries and stray commas" {
         "syntax = \"proto3\"; message M { string s = 1 [deprecated = true,", "expected option name",
     )
 }
+
+test "declarations reject a repeated deprecated or allow_alias option" {
+    let hdr = "syntax = \"proto3\"; "
+    let dep = "option deprecated = true; "
+    let msg = "message M {} "
+    for src in [
+        "${dep}option deprecated = false;",
+        "message M { ${dep}${dep}}",
+        "enum E { ${dep}${dep}A = 0; }",
+        "service S { ${dep}${dep}}",
+        "${msg}service S { rpc C(M) returns (M) { ${dep}${dep}} }",
+    ] {
+        let _ = expect_illegal("${hdr}${src}", "duplicate option 'deprecated'")
+    }
+    let _ = expect_illegal(
+        "${hdr}enum E { option allow_alias = false; option allow_alias = true; A = 0; B = 0; }",
+        "duplicate option 'allow_alias'",
+    )
+    // Each declaration counts its own options.
+    expect_valid("${hdr}${dep}message M { ${dep}message N { ${dep}} } enum E { ${dep}option allow_alias = true; A = 0; B = 0; } service S { ${dep}rpc C(M) returns (M) { ${dep}} rpc D(M) returns (M) { ${dep}} }")
+}
